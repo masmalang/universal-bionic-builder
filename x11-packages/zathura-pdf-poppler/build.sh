@@ -1,0 +1,10 @@
+TERMUX_PKG_HOMEPAGE="https://pwmt.org/projects/zathura-pdf-poppler/"
+TERMUX_PKG_DESCRIPTION="PDF support for zathura (poppler backend)"
+TERMUX_PKG_LICENSE="ZLIB"
+TERMUX_PKG_MAINTAINER="@termux"
+TERMUX_PKG_VERSION="2026.12.22"
+TERMUX_PKG_SRCURL="https://github.com/pwmt/zathura-pdf-poppler/archive/refs/tags/${TERMUX_PKG_VERSION}.tar.gz"
+TERMUX_PKG_SHA256=bd69fc9c68e719b3837eb465fb007e1469f47936054dbda0a0e355ce4a49f3d4
+TERMUX_PKG_AUTO_UPDATE=true
+TERMUX_PKG_UPDATE_TAG_TYPE="newest-tag"
+TERMUX_PKG_DEPENDS="girara, glib, libcairo, poppler, zathura"

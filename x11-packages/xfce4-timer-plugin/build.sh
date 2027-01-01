@@ -1,0 +1,9 @@
+TERMUX_PKG_HOMEPAGE=https://docs.xfce.org/panel-plugins/xfce4-timer-plugin/start
+TERMUX_PKG_DESCRIPTION="alarm and timer module for Xfce panel"
+TERMUX_PKG_LICENSE="GPL-2.0"
+TERMUX_PKG_MAINTAINER="JesusChapman <developer@jesuschapman.me>"
+TERMUX_PKG_VERSION="1.8.1"
+TERMUX_PKG_SRCURL="https://archive.xfce.org/src/panel-plugins/xfce4-timer-plugin/${TERMUX_PKG_VERSION%.*}/xfce4-timer-plugin-${TERMUX_PKG_VERSION}.tar.xz"
+TERMUX_PKG_SHA256=ba23c0cb78257c64ef405f400a6f83cd2e1c4d1159af00d3be73fb6fe03be3ee
+TERMUX_PKG_AUTO_UPDATE=true
+TERMUX_PKG_DEPENDS="glib, gtk3, libxfce4ui, libxfce4util, xfce4-panel"

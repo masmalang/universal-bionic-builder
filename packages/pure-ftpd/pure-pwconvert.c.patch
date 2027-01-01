@@ -1,0 +1,18 @@
+--- a/src/pure-pwconvert.c
++++ b/src/pure-pwconvert.c
+@@ -32,6 +32,7 @@ int main(void)
+ # endif
+ #endif
+ 
++#ifndef __ANDROID__
+     setpwent();
+     while ((pwd = getpwent()) != NULL) {
+         if (has_forbidden_pwconvert_char(pwd->pw_name) ||
+@@ -86,6 +87,7 @@ int main(void)
+                pwd->pw_gecos, pwd->pw_dir);
+     }
+     endpwent();
++#endif
+ 
+     return 0;
+ }

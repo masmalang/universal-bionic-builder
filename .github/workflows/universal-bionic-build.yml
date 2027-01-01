@@ -1,0 +1,544 @@
+name: Universal Bionic Builder (3-Stage Parallel Matrix)
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_package:
+        description: "Target Android applicationId (e.g. kusnadi.ai.mcp.agent)"
+        required: true
+        default: "kusnadi.ai.mcp.agent"
+      target_archs:
+        description: "Comma-separated architectures (aarch64, aarch64,arm, or aarch64,arm,x86_64,i686)"
+        required: true
+        default: "aarch64"
+      build_tier:
+        description: "Build tier (minimal, full, or super-full)"
+        required: true
+        type: choice
+        options:
+          - minimal
+          - full
+          - super-full
+        default: "full"
+      extra_packages:
+        description: "Optional comma-separated extra packages from 2260+ catalog (e.g. llama-cpp,qemu-system-x86-64-headless,aria2)"
+        required: false
+        default: ""
+      release_tag:
+        description: "GitHub Release tag for downloadable artifacts"
+        required: true
+        default: "repo-latest"
+
+concurrency:
+  group: universal-bionic-${{ inputs.target_package }}-${{ inputs.build_tier }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # Prep: Convert comma-separated target_archs into JSON array for matrix jobs
+  # ---------------------------------------------------------------------------
+  prepare-matrix:
+    runs-on: ubuntu-latest
+    outputs:
+      archs_json: ${{ steps.set.outputs.archs_json }}
+    steps:
+      - id: set
+        env:
+          TARGET_ARCHS: ${{ inputs.target_archs }}
+        run: |
+          JSON="$(python3 -c '
+          import json, os
+          archs = [a.strip() for a in os.environ["TARGET_ARCHS"].split(",") if a.strip()]
+          print(json.dumps(archs))
+          ')"
+          echo "archs_json=${JSON}" >> "$GITHUB_OUTPUT"
+          echo "Matrix arches: ${JSON}"
+
+  # ---------------------------------------------------------------------------
+  # Stage 0: Base & Core Foundation (compiled once per arch, reused by all shards)
+  # ---------------------------------------------------------------------------
+  stage0-base:
+    needs: prepare-matrix
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: ${{ fromJson(needs.prepare-matrix.outputs.archs_json) }}
+    steps:
+      - name: Maximize runner free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache /usr/local/share/boost /usr/local/julia* /usr/share/swift /usr/share/miniconda || true
+          sudo apt-get clean || true
+          sudo docker system prune -af || true
+          df -h
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Restore ccache (${{ matrix.arch }}-stage0)
+        uses: actions/cache@v4
+        with:
+          path: .build-cache/ccache
+          key: bionic-ccache-v2-${{ matrix.arch }}-stage0-${{ hashFiles('packages/bash/build.sh', 'packages/openssl/build.sh', 'packages/apt/build.sh') }}
+          restore-keys: |
+            bionic-ccache-v2-${{ matrix.arch }}-stage0-
+            bionic-ccache-v2-${{ matrix.arch }}-
+
+      - name: Pull official Termux Docker builder image
+        run: docker pull ghcr.io/termux/package-builder
+
+      - name: Build Stage 0 Core & Base Libraries (${{ matrix.arch }})
+        env:
+          TARGET_PACKAGE: ${{ inputs.target_package }}
+          ARCH: ${{ matrix.arch }}
+          REPO_URL: "https://github.com/${{ github.repository }}/releases/download/${{ inputs.release_tag }}"
+        run: |
+          chmod +x build-universal-bionic.sh scripts/universal-pkg || true
+          bash ./build-universal-bionic.sh \
+            --package "$TARGET_PACKAGE" \
+            --arch "$ARCH" \
+            --stage build-only \
+            --packages "bash,coreutils,curl,wget,ca-certificates,apt,dpkg,tar,xz-utils,gzip,zip,unzip,7zip,grep,sed,gawk,findutils,procps,psmisc" \
+            --repo-url "$REPO_URL"
+
+      - name: Archive Stage 0 .deb packages (preserves Debian ':' epoch filenames)
+        run: |
+          mkdir -p /tmp/stage-artifacts
+          tar -cf "/tmp/stage-artifacts/debs-base-${{ matrix.arch }}.tar" -C output .
+          ls -lh "/tmp/stage-artifacts/debs-base-${{ matrix.arch }}.tar"
+
+      - name: Upload Stage 0 .deb archive (${{ matrix.arch }})
+        uses: actions/upload-artifact@v4
+        with:
+          name: debs-base-${{ matrix.arch }}
+          path: /tmp/stage-artifacts/debs-base-${{ matrix.arch }}.tar
+          if-no-files-found: error
+          retention-days: 7
+
+  # ---------------------------------------------------------------------------
+  # Stage 1A: 6 Balanced Parallel Domain Shards (for `full` and `super-full`)
+  # ---------------------------------------------------------------------------
+  stage1-shards:
+    needs: [prepare-matrix, stage0-base]
+    if: inputs.build_tier == 'full' || inputs.build_tier == 'super-full'
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: ${{ fromJson(needs.prepare-matrix.outputs.archs_json) }}
+        shard:
+          - name: runtimes
+            pkgs: "nodejs-lts,python,php,lua54,ruby"
+          - name: multimedia-db
+            pkgs: "ffmpeg,sqlite,openssh,imagemagick,jq,ripgrep,fd,tree,git,gh"
+          - name: llvm-native
+            pkgs: "clang,llvm,lld,cmake,ninja,make,autoconf,automake,pkg-config,binutils,patchelf,ndk-sysroot,wasi-libc"
+          - name: jdk-17
+            pkgs: "libsndfile,pulseaudio,openjdk-17"
+          - name: jdk-21
+            pkgs: "libsndfile,pulseaudio,openjdk-21"
+          - name: android-tools
+            pkgs: "gradle,kotlin,maven,ant,aapt,aapt2,apksigner,dx,ecj,apktool,jadx,android-tools"
+    steps:
+      - name: Maximize runner free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache /usr/local/share/boost /usr/local/julia* /usr/share/swift /usr/share/miniconda || true
+          sudo apt-get clean || true
+          sudo docker system prune -af || true
+          df -h
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Restore ccache (${{ matrix.arch }}-${{ matrix.shard.name }})
+        uses: actions/cache@v4
+        with:
+          path: .build-cache/ccache
+          key: bionic-ccache-v2-${{ matrix.arch }}-${{ matrix.shard.name }}-${{ github.sha }}
+          restore-keys: |
+            bionic-ccache-v2-${{ matrix.arch }}-${{ matrix.shard.name }}-
+            bionic-ccache-v2-${{ matrix.arch }}-
+
+      - name: Download & extract Stage 0 Base .deb packages (${{ matrix.arch }})
+        uses: actions/download-artifact@v4
+        with:
+          name: debs-base-${{ matrix.arch }}
+          path: /tmp/base-debs
+
+      - name: Unpack Stage 0 .deb packages into output/
+        run: |
+          mkdir -p output
+          tar -xf "/tmp/base-debs/debs-base-${{ matrix.arch }}.tar" -C output/
+          echo "Loaded $(find output -maxdepth 1 -name '*.deb' | wc -l) base .deb packages."
+
+      - name: Pull official Termux Docker builder image
+        run: docker pull ghcr.io/termux/package-builder
+
+      - name: Build Shard ${{ matrix.shard.name }} (${{ matrix.arch }})
+        env:
+          TARGET_PACKAGE: ${{ inputs.target_package }}
+          ARCH: ${{ matrix.arch }}
+          SHARD_PKGS: ${{ matrix.shard.pkgs }}
+          REPO_URL: "https://github.com/${{ github.repository }}/releases/download/${{ inputs.release_tag }}"
+        run: |
+          chmod +x build-universal-bionic.sh scripts/universal-pkg || true
+          bash ./build-universal-bionic.sh \
+            --package "$TARGET_PACKAGE" \
+            --arch "$ARCH" \
+            --stage build-only \
+            --packages "$SHARD_PKGS" \
+            --repo-url "$REPO_URL"
+
+      - name: Archive Shard .deb packages (preserves Debian ':' epoch filenames)
+        run: |
+          mkdir -p /tmp/stage-artifacts
+          tar -cf "/tmp/stage-artifacts/debs-shard-${{ matrix.arch }}-${{ matrix.shard.name }}.tar" -C output .
+          ls -lh "/tmp/stage-artifacts/debs-shard-${{ matrix.arch }}-${{ matrix.shard.name }}.tar"
+
+      - name: Upload Shard .deb archive (${{ matrix.arch }}-${{ matrix.shard.name }})
+        uses: actions/upload-artifact@v4
+        with:
+          name: debs-shard-${{ matrix.arch }}-${{ matrix.shard.name }}
+          path: /tmp/stage-artifacts/debs-shard-${{ matrix.arch }}-${{ matrix.shard.name }}.tar
+          if-no-files-found: warn
+          retention-days: 7
+
+  # ---------------------------------------------------------------------------
+  # Stage 1B: 6 Balanced Super-Full Parallel Domain Shards (ONLY for `super-full` tier)
+  # Reuses Stage 0 Base + Stage 1A llvm-native .debs so Rust & RE tools do NOT
+  # recompile LLVM/Clang/LLD/CMake/Ninja/wasi-libc from scratch.
+  # ---------------------------------------------------------------------------
+  stage1-super-full:
+    needs: [prepare-matrix, stage0-base, stage1-shards]
+    if: always() && needs.stage0-base.result == 'success' && inputs.build_tier == 'super-full'
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: ${{ fromJson(needs.prepare-matrix.outputs.archs_json) }}
+        shard:
+          - name: rust-toolchain
+            pkgs: "rust"
+          - name: lang-systems
+            pkgs: "golang,zig,perl"
+          - name: lang-js-beam
+            pkgs: "deno,bun,elixir,erlang"
+          - name: lang-jvm-extra
+            pkgs: "libsndfile,pulseaudio,scala,groovy"
+          - name: re-decompile
+            pkgs: "radare2,rizin,gdb,strace,ltrace,binwalk,yara,capstone,upx,hexedit,dex2jar,jadx,apktool,patchelf"
+          - name: db-devops
+            pkgs: "postgresql,mariadb,redis,nginx,socat,netcat-openbsd,nmap,tmux,neovim,fzf,htop,bat,eza,caddy,haproxy"
+    steps:
+      - name: Maximize runner free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache /usr/local/share/boost /usr/local/julia* /usr/share/swift /usr/share/miniconda || true
+          sudo apt-get clean || true
+          sudo docker system prune -af || true
+          df -h
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Restore ccache & Rust bootstrap cache (${{ matrix.arch }}-${{ matrix.shard.name }})
+        uses: actions/cache@v4
+        with:
+          path: |
+            .build-cache/ccache
+            .build-cache/rustup
+            .build-cache/cargo
+          key: bionic-super-v2-${{ matrix.arch }}-${{ matrix.shard.name }}-${{ hashFiles('packages/rust/build.sh', 'packages/rust/bootstrap.toml') }}-${{ github.sha }}
+          restore-keys: |
+            bionic-super-v2-${{ matrix.arch }}-${{ matrix.shard.name }}-${{ hashFiles('packages/rust/build.sh', 'packages/rust/bootstrap.toml') }}-
+            bionic-super-v2-${{ matrix.arch }}-${{ matrix.shard.name }}-
+            bionic-ccache-v2-${{ matrix.arch }}-
+
+      - name: Download Stage 0 Base .deb packages (${{ matrix.arch }})
+        uses: actions/download-artifact@v4
+        with:
+          name: debs-base-${{ matrix.arch }}
+          path: /tmp/base-debs
+
+      - name: Download Stage 1A LLVM/Native toolchain .deb packages (${{ matrix.arch }})
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: debs-shard-${{ matrix.arch }}-llvm-native
+          path: /tmp/llvm-debs
+
+      - name: Unpack Stage 0 & LLVM-Native .deb packages into output/
+        run: |
+          mkdir -p output
+          tar -xf "/tmp/base-debs/debs-base-${{ matrix.arch }}.tar" -C output/
+          if [ -f "/tmp/llvm-debs/debs-shard-${{ matrix.arch }}-llvm-native.tar" ]; then
+            tar -xf "/tmp/llvm-debs/debs-shard-${{ matrix.arch }}-llvm-native.tar" -C output/
+            echo "Preloaded prebuilt llvm-native .deb packages into output/"
+          else
+            echo "[WARN] debs-shard-${{ matrix.arch }}-llvm-native.tar not found; dependencies will build from source."
+          fi
+          echo "Total preloaded .deb packages in output/: $(find output -maxdepth 1 -name '*.deb' | wc -l)"
+
+      - name: Pull official Termux Docker builder image
+        run: docker pull ghcr.io/termux/package-builder
+
+      - name: Build Super-Full Shard ${{ matrix.shard.name }} (${{ matrix.arch }})
+        env:
+          TARGET_PACKAGE: ${{ inputs.target_package }}
+          ARCH: ${{ matrix.arch }}
+          SHARD_PKGS: ${{ matrix.shard.pkgs }}
+          RUST_SKIP_WASM_AND_DEV: "true"
+          REPO_URL: "https://github.com/${{ github.repository }}/releases/download/${{ inputs.release_tag }}"
+        run: |
+          chmod +x build-universal-bionic.sh scripts/universal-pkg || true
+          bash ./build-universal-bionic.sh \
+            --package "$TARGET_PACKAGE" \
+            --arch "$ARCH" \
+            --stage build-only \
+            --packages "$SHARD_PKGS" \
+            --repo-url "$REPO_URL"
+
+      - name: Archive Super-Full Shard .deb packages
+        run: |
+          mkdir -p /tmp/stage-artifacts
+          tar -cf "/tmp/stage-artifacts/debs-super-${{ matrix.arch }}-${{ matrix.shard.name }}.tar" -C output .
+          ls -lh "/tmp/stage-artifacts/debs-super-${{ matrix.arch }}-${{ matrix.shard.name }}.tar"
+
+      - name: Upload Super-Full Shard .deb archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: debs-super-${{ matrix.arch }}-${{ matrix.shard.name }}
+          path: /tmp/stage-artifacts/debs-super-${{ matrix.arch }}-${{ matrix.shard.name }}.tar
+          if-no-files-found: warn
+          retention-days: 7
+
+  # ---------------------------------------------------------------------------
+  # Stage 1C: On-Demand Custom Extra Packages Shard (when `extra_packages` is set)
+  # ---------------------------------------------------------------------------
+  stage1-custom-extra:
+    needs: [prepare-matrix, stage0-base, stage1-shards]
+    if: always() && needs.stage0-base.result == 'success' && inputs.extra_packages != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: ${{ fromJson(needs.prepare-matrix.outputs.archs_json) }}
+    steps:
+      - name: Maximize runner free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache /usr/local/share/boost /usr/local/julia* /usr/share/swift /usr/share/miniconda || true
+          sudo apt-get clean || true
+          sudo docker system prune -af || true
+          df -h
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Restore ccache (${{ matrix.arch }}-custom-extra)
+        uses: actions/cache@v4
+        with:
+          path: .build-cache/ccache
+          key: bionic-extra-v2-${{ matrix.arch }}-${{ hashFiles('build-universal-bionic.sh') }}-${{ github.sha }}
+          restore-keys: |
+            bionic-extra-v2-${{ matrix.arch }}-
+            bionic-ccache-v2-${{ matrix.arch }}-
+
+      - name: Download Stage 0 Base .deb packages (${{ matrix.arch }})
+        uses: actions/download-artifact@v4
+        with:
+          name: debs-base-${{ matrix.arch }}
+          path: /tmp/base-debs
+
+      - name: Download Stage 1A LLVM/Native toolchain .deb packages (${{ matrix.arch }})
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: debs-shard-${{ matrix.arch }}-llvm-native
+          path: /tmp/llvm-debs
+
+      - name: Unpack Stage 0 & prebuilt toolchain .deb packages into output/
+        run: |
+          mkdir -p output
+          tar -xf "/tmp/base-debs/debs-base-${{ matrix.arch }}.tar" -C output/
+          if [ -f "/tmp/llvm-debs/debs-shard-${{ matrix.arch }}-llvm-native.tar" ]; then
+            tar -xf "/tmp/llvm-debs/debs-shard-${{ matrix.arch }}-llvm-native.tar" -C output/
+          fi
+          echo "Loaded $(find output -maxdepth 1 -name '*.deb' | wc -l) prebuilt .deb packages."
+
+      - name: Pull official Termux Docker builder image
+        run: docker pull ghcr.io/termux/package-builder
+
+      - name: Build Custom Extra Packages (${{ matrix.arch }})
+        env:
+          TARGET_PACKAGE: ${{ inputs.target_package }}
+          ARCH: ${{ matrix.arch }}
+          EXTRA_PKGS: ${{ inputs.extra_packages }}
+          REPO_URL: "https://github.com github.repository }}/releases/download/${{ inputs.release_tag }}"
+        run: |
+          chmod +x build-universal-bionic.sh scripts/universal-pkg || true
+          bash ./build-universal-bionic.sh \
+            --package "$TARGET_PACKAGE" \
+            --arch "$ARCH" \
+            --stage build-only \
+            --packages "$EXTRA_PKGS" \
+            --repo-url "$REPO_URL"
+
+      - name: Archive Custom Extra .deb packages
+        run: |
+          mkdir -p /tmp/stage-artifacts
+          tar -cf "/tmp/stage-artifacts/debs-extra-${{ matrix.arch }}.tar" -C output .
+          ls -lh "/tmp/stage-artifacts/debs-extra-${{ matrix.arch }}.tar"
+
+      - name: Upload Custom Extra .deb archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: debs-extra-${{ matrix.arch }}
+          path: /tmp/stage-artifacts/debs-extra-${{ matrix.arch }}.tar
+          if-no-files-found: warn
+          retention-days: 7
+
+  # ---------------------------------------------------------------------------
+  # Stage 2: Merge, Deduplicate, Verify & Publish GitHub Release
+  # ---------------------------------------------------------------------------
+  stage2-merge-release:
+    needs: [prepare-matrix, stage0-base, stage1-shards, stage1-super-full, stage1-custom-extra]
+    if: always() && needs.stage0-base.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Maximize runner free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache /usr/local/share/boost /usr/local/julia* /usr/share/swift /usr/share/miniconda || true
+          sudo apt-get clean || true
+          sudo docker system prune -af || true
+          df -h
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Install host packaging tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq dpkg-dev apt-utils patchelf jq tar gzip xz-utils
+
+      - name: Download & merge all .deb artifacts (Stage 0 + Stage 1A + Stage 1B)
+        uses: actions/download-artifact@v4
+        with:
+          pattern: debs-*
+          path: /tmp/all-debs
+          merge-multiple: true
+
+      - name: Consolidate merged .deb files into output/
+        run: |
+          mkdir -p output
+          find /tmp/all-debs -type f -name "*.tar" | while read -r t; do
+            echo "Extracting & cleaning: $t"
+            tar -xf "$t" -C output/
+            rm -f "$t"
+          done
+          find /tmp/all-debs -type f -name "*.deb" -exec mv -n {} output/ \;
+          rm -rf /tmp/all-debs
+          DEB_TOTAL=$(find output -maxdepth 1 -name "*.deb" | wc -l)
+          echo "Total merged .deb packages: ${DEB_TOTAL}"
+          df -h /
+          test "$DEB_TOTAL" -gt 0
+
+      - name: Package artifacts (bootstrap, jniLibs, offline APT repo, modular bundles)
+        env:
+          TARGET_PACKAGE: ${{ inputs.target_package }}
+          TARGET_ARCHS: ${{ inputs.target_archs }}
+          BUILD_TIER: ${{ inputs.build_tier }}
+          CUSTOM_EXTRA_PACKAGES: ${{ inputs.extra_packages }}
+          REPO_URL: "https://github.com/${{ github.repository }}/releases/download/${{ inputs.release_tag }}"
+        run: |
+          chmod +x build-universal-bionic.sh scripts/universal-pkg || true
+          bash ./build-universal-bionic.sh \
+            --package "$TARGET_PACKAGE" \
+            --arch "$TARGET_ARCHS" \
+            --tier "$BUILD_TIER" \
+            --stage package-only \
+            --repo-url "$REPO_URL"
+          # Free raw output/ space immediately after packaging
+          rm -rf output
+          df -h /
+
+      - name: Archive dist bundles for download (GitHub 2GB asset-limit safe)
+        env:
+          TARGET_PACKAGE: ${{ inputs.target_package }}
+        run: |
+          mkdir -p release-assets
+          DIST_DIR="dist/${TARGET_PACKAGE}"
+          if [ -d "${DIST_DIR}/assets" ]; then
+            mv -f "${DIST_DIR}/assets/"* release-assets/ || true
+          fi
+          if [ -d "${DIST_DIR}/jniLibs" ]; then
+            tar -czf "release-assets/jniLibs-${TARGET_PACKAGE}.tar.gz" -C "${DIST_DIR}" jniLibs
+            rm -rf "${DIST_DIR}/jniLibs"
+          fi
+          if [ -d "${DIST_DIR}/local-repo" ]; then
+            mv -f "${DIST_DIR}/local-repo/bundle-"*.tar release-assets/ 2>/dev/null || true
+            tar -czf "release-assets/local-repo-${TARGET_PACKAGE}.tar.gz" -C "${DIST_DIR}" local-repo
+            rm -rf "${DIST_DIR}/local-repo"
+          fi
+          if [ -d "${DIST_DIR}/android-module" ]; then
+            tar -czf "release-assets/android-module-${TARGET_PACKAGE}.tar.gz" -C "${DIST_DIR}" android-module
+            rm -rf "${DIST_DIR}/android-module"
+          fi
+          # Split any archive > 1900 MB to respect GitHub Releases' 2 GB per-asset limit
+          for f in release-assets/*; do
+            [ -f "$f" ] || continue
+            size_mb=$(du -m "$f" | awk '{print $1}')
+            if [ "$size_mb" -gt 1900 ]; then
+              echo "Splitting large asset (${size_mb} MB): $f"
+              split -b 1900M "$f" "${f}.part-"
+              rm -f "$f"
+            fi
+          done
+          ls -lh release-assets/
+          df -h /
+
+      - name: Upload merged GitHub Actions Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: universal-bionic-${{ inputs.target_package }}-${{ inputs.build_tier }}
+          path: release-assets/*
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.release_tag }}
+          name: "Universal Bionic (${{ inputs.target_package }} - ${{ inputs.build_tier }})"
+          body: |
+            Automated **3-Stage Layered Parallel Matrix** Universal Bionic build.
+            - **Package:** `${{ inputs.target_package }}`
+            - **Archs:** `${{ inputs.target_archs }}`
+            - **Tier:** `${{ inputs.build_tier }}`
+            - **Extra Packages:** `${{ inputs.extra_packages || 'none' }}`
+            - **Stage 0 (Base):** `${{ needs.stage0-base.result }}`
+            - **Stage 1A (Core Shards):** `${{ needs.stage1-shards.result }}`
+            - **Stage 1B (Super-Full Shards):** `${{ needs.stage1-super-full.result }}`
+            - **Stage 1C (Custom Extra):** `${{ needs.stage1-custom-extra.result }}`
+          files: release-assets/*
+          draft: false
+          prerelease: false
+          make_latest: "true"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,0 +1,11 @@
+--- a/meson.build
++++ b/meson.build
+@@ -98,7 +98,7 @@ else
+       'stdlib.h',
+       'string.h',
+     ]
+-  elif target_os == 'linux'
++  elif ['android', 'linux'].contains(target_os)
+     os_implementation = 'linux'
+     headers += [
+       'sys/resource.h',

@@ -1,0 +1,11 @@
+--- a/src/ftpd_p.h
++++ b/src/ftpd_p.h
+@@ -352,7 +352,7 @@ static struct passwd *fakegetpwnam(const char * const name);
+ # define getpwnam(A) fakegetpwnam(A)
+ # define getpwuid(A) fakegetpwnam(NULL)
+ #endif
+-#define NON_ROOT_ANON_DIR "/ftp"
++#define NON_ROOT_ANON_DIR "@TERMUX_HOME@"
+ 
+ #ifdef PROBE_RANDOM_AT_RUNTIME
+ static const char *random_device;

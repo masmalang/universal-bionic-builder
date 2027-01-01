@@ -1,0 +1,10 @@
+TERMUX_PKG_HOMEPAGE=https://www.gnu.org/software/autoconf-archive/
+TERMUX_PKG_DESCRIPTION="A collection of freely re-usable Autoconf macros"
+TERMUX_PKG_LICENSE="GPL-3.0"
+TERMUX_PKG_LICENSE_FILE="COPYING, COPYING.EXCEPTION"
+TERMUX_PKG_MAINTAINER="@termux"
+TERMUX_PKG_VERSION="2026.12.26"
+TERMUX_PKG_SRCURL="https://mirrors.kernel.org/gnu/autoconf-archive/autoconf-archive-${TERMUX_PKG_VERSION}.tar.xz"
+TERMUX_PKG_SHA256=82195c897bde411400d15addbf7c6df8c39237e3ae324b336f1beaf3b47349a9
+TERMUX_PKG_PLATFORM_INDEPENDENT=true
+TERMUX_PKG_AUTO_UPDATE=true

@@ -1,0 +1,10 @@
+TERMUX_PKG_HOMEPAGE="https://pwmt.org/projects/zathura-pdf-mupdf/"
+TERMUX_PKG_DESCRIPTION="PDF support for zathura (mupdf backend)"
+TERMUX_PKG_LICENSE="ZLIB"
+TERMUX_PKG_MAINTAINER="@termux"
+TERMUX_PKG_VERSION="2026.12.23"
+TERMUX_PKG_SRCURL="https://github.com/pwmt/zathura-pdf-mupdf/archive/refs/tags/${TERMUX_PKG_VERSION}.tar.gz"
+TERMUX_PKG_SHA256=46a1ace741be9483f875a37351662b53b41f7e2aa23deb71d8bdb43406b297c5
+TERMUX_PKG_AUTO_UPDATE=true
+TERMUX_PKG_UPDATE_TAG_TYPE="newest-tag"
+TERMUX_PKG_DEPENDS="girara, glib, gumbo-parser, jbig2dec, libcairo, mupdf, zathura"

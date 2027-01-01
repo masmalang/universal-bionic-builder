@@ -1,0 +1,9 @@
+TERMUX_PKG_HOMEPAGE=https://github.com/kiwix/kiwix-tools
+TERMUX_PKG_DESCRIPTION="A collection of Kiwix related command line tools"
+TERMUX_PKG_LICENSE="GPL-3.0"
+TERMUX_PKG_MAINTAINER="@termux"
+TERMUX_PKG_VERSION="4.0.0"
+TERMUX_PKG_SRCURL="https://github.com/kiwix/kiwix-tools/archive/refs/tags/${TERMUX_PKG_VERSION}.tar.gz"
+TERMUX_PKG_SHA256=620a7bf8d3f0a4ef0ec9a62b77cbfe81bce2dcd223ce6e1769d6e49bd201d6b6
+TERMUX_PKG_AUTO_UPDATE=true
+TERMUX_PKG_DEPENDS="docopt, libc++, libkiwix, libzim"

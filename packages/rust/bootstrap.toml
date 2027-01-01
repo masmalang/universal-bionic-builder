@@ -1,0 +1,96 @@
+# Optimized Rust bootstrap configuration for Termux Universal Bionic CI & multi-ABI builds
+change-id = 140732
+profile = "dist"
+
+[llvm]
+download-ci-llvm = false
+link-shared = true
+ninja = true
+assertions = false
+plugins = false
+polly = false
+clang = false
+
+[build]
+host = ["@CARGO_TARGET_NAME@"]
+target = [
+    "aarch64-linux-android",
+    "armv7-linux-androideabi",
+    "i686-linux-android",
+    "x86_64-linux-android",
+]
+rustc = "@RUSTC@"
+cargo = "@CARGO@"
+python = "python3"
+docs = false
+compiler-docs = false
+extended = true
+tools = [
+    "cargo",
+    "clippy",
+    "rustdoc",
+    "rustfmt",
+    "rust-analyzer-proc-macro-srv",
+    "analysis",
+    "rust-src",
+]
+sanitizers = false
+optimized-compiler-builtins = false
+android-ndk = "@TERMUX_STANDALONE_TOOLCHAIN@"
+
+[install]
+prefix = "@TERMUX_PREFIX@"
+sysconfdir = "etc"
+docdir = "share/doc/rust"
+
+[rust]
+optimize = true
+debug = false
+debug-assertions = false
+overflow-checks = false
+debuginfo-level = 0
+debuginfo-level-rustc = 0
+debuginfo-level-std = 0
+debuginfo-level-tools = 0
+compress-debuginfo = "off"
+codegen-units = 4
+codegen-units-std = 1
+thin-lto-import-instr-limit = 10
+jemalloc = false
+channel = "stable"
+rpath = false
+lld = false
+deny-warnings = false
+
+[target."@HOST_TRIPLE@"]
+llvm-config = "@HOST_LLVM_CONFIG@"
+rpath = true
+
+[target.aarch64-linux-android]
+llvm-config = "@TERMUX_PREFIX@/bin/llvm-config"
+profiler = true
+
+[target.armv7-linux-androideabi]
+llvm-config = "@TERMUX_PREFIX@/bin/llvm-config"
+profiler = true
+
+[target.i686-linux-android]
+llvm-config = "@TERMUX_PREFIX@/bin/llvm-config"
+profiler = true
+
+[target.x86_64-linux-android]
+llvm-config = "@TERMUX_PREFIX@/bin/llvm-config"
+profiler = true
+
+[target.wasm32-wasip1]
+wasi-root = "@TERMUX_PREFIX@/share/wasi-sysroot"
+
+[target.wasm32-wasip2]
+wasi-root = "@TERMUX_PREFIX@/share/wasi-sysroot"
+
+[target.wasm32-wasip3]
+wasi-root = "@TERMUX_PREFIX@/share/wasi-sysroot"
+
+[dist]
+src-tarball = false
+compression-formats = ["gz"]

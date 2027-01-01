@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+# Universal Zero-Root Bionic Package Manager Wrapper (`pkg`)
+# Works completely offline against local-repo / external SDCard drop-in repo,
+# automatically fixes shebangs, and enforces POSIX 0755 permissions.
+
+set -euo pipefail
+
+PREFIX="${PREFIX:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
+export PREFIX
+export PATH="$PREFIX/bin:/system/bin:$PATH"
+export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:-$PREFIX/lib}"
+export TMPDIR="${TMPDIR:-$PREFIX/tmp}"
+mkdir -p "$TMPDIR" "$PREFIX/var/cache/apt/archives/partial" "$PREFIX/var/lib/apt/lists/partial" "$PREFIX/var/lib/dpkg/updates"
+
+APT_OPTS=(
+  -o "Acquire::AllowInsecureRepositories=true"
+  -o "Acquire::AllowDowngradeToInsecureRepositories=true"
+  -o "APT::Sandbox::User=root"
+  -o "DPkg::Options::=--force-overwrite"
+  -o "DPkg::Options::=--force-confdef"
+  -o "DPkg::Options::=--force-confold"
+)
+
+fix_permissions_and_shebangs() {
+  for dir in "$PREFIX/bin" "$PREFIX/libexec" "$PREFIX/lib/apt/methods"; do
+    if [ -d "$dir" ]; then
+      find "$dir" -maxdepth 3 -type f -exec chmod 0755 {} + 2>/dev/null || true
+    fi
+  done
+  if [ -d "$PREFIX/lib/jvm" ]; then
+    find "$PREFIX/lib/jvm" -type f -path "*/bin/*" -exec chmod 0755 {} + 2>/dev/null || true
+  fi
+  if [ -d "$PREFIX/lib" ]; then
+    find "$PREFIX/lib" -maxdepth 2 -type f -name "*.so*" -exec chmod 0755 {} + 2>/dev/null || true
+  fi
+  # Rewrite any stray /usr/bin/ or /bin/ shebangs in newly installed scripts inside $PREFIX/bin
+  if [ -d "$PREFIX/bin" ]; then
+    for f in "$PREFIX/bin/"*; do
+      [ -f "$f" ] && [ ! -L "$f" ] || continue
+      if head -c 2 "$f" 2>/dev/null | grep -q '^#!'; then
+        first_line="$(head -n 1 "$f" 2>/dev/null || true)"
+        case "$first_line" in
+          "#!$PREFIX/"*) ;;
+          "#!/usr/bin/env "*)
+            interp="${first_line#\#!/usr/bin/env }"
+            sed -i "1s|^#!.*|#!${PREFIX}/bin/${interp}|" "$f" 2>/dev/null || true
+            ;;
+          "#!/bin/sh"|"#!/usr/bin/sh")
+            sed -i "1s|^#!.*|#!${PREFIX}/bin/sh|" "$f" 2>/dev/null || true
+            ;;
+          "#!/bin/bash"|"#!/usr/bin/bash")
+            sed -i "1s|^#!.*|#!${PREFIX}/bin/bash|" "$f" 2>/dev/null || true
+            ;;
+        esac
+      fi
+    done
+  fi
+}
+
+cmd="${1:-help}"
+shift || true
+
+case "$cmd" in
+  update)
+    exec apt-get "${APT_OPTS[@]}" update "$@"
+    ;;
+  install)
+    apt-get "${APT_OPTS[@]}" update || true
+    apt-get "${APT_OPTS[@]}" install -y --allow-unauthenticated "$@"
+    fix_permissions_and_shebangs
+    ;;
+  remove|uninstall)
+    exec apt-get "${APT_OPTS[@]}" remove -y "$@"
+    ;;
+  upgrade)
+    apt-get "${APT_OPTS[@]}" update || true
+    apt-get "${APT_OPTS[@]}" upgrade -y --allow-unauthenticated "$@"
+    fix_permissions_and_shebangs
+    ;;
+  search)
+    exec apt-cache search "$@"
+    ;;
+  show|info)
+    exec apt-cache show "$@"
+    ;;
+  list-installed|installed)
+    exec dpkg-query -W -f='${Package} ${Version}\n'
+    ;;
+  fix-perms)
+    fix_permissions_and_shebangs
+    echo "Permissions and shebangs repaired under $PREFIX"
+    ;;
+  --version|-v|version)
+    echo "universal-bionic-pkg 1.0.0 (PREFIX=$PREFIX)"
+    ;;
+  *)
+    echo "Usage: pkg {update|install|remove|upgrade|search|info|installed|fix-perms|--version} [args...]"
+    exit 0
+    ;;
+esac
