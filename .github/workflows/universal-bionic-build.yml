@@ -82,7 +82,7 @@ jobs:
           fetch-depth: 1
 
       - name: Restore ccache (${{ matrix.arch }}-stage0)
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .build-cache/ccache
           key: bionic-ccache-v2-${{ matrix.arch }}-stage0-${{ hashFiles('packages/bash/build.sh', 'packages/openssl/build.sh', 'packages/apt/build.sh') }}
@@ -160,7 +160,7 @@ jobs:
           fetch-depth: 1
 
       - name: Restore ccache (${{ matrix.arch }}-${{ matrix.shard.name }})
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .build-cache/ccache
           key: bionic-ccache-v2-${{ matrix.arch }}-${{ matrix.shard.name }}-${{ github.sha }}
@@ -253,7 +253,7 @@ jobs:
           fetch-depth: 1
 
       - name: Restore ccache & Rust bootstrap cache (${{ matrix.arch }}-${{ matrix.shard.name }})
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             .build-cache/ccache
@@ -349,7 +349,7 @@ jobs:
           fetch-depth: 1
 
       - name: Restore ccache (${{ matrix.arch }}-custom-extra)
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .build-cache/ccache
           key: bionic-extra-v2-${{ matrix.arch }}-${{ hashFiles('build-universal-bionic.sh') }}-${{ github.sha }}
