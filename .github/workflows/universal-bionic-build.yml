@@ -114,7 +114,7 @@ jobs:
           ls -lh "/tmp/stage-artifacts/debs-base-${{ matrix.arch }}.tar"
 
       - name: Upload Stage 0 .deb archive (${{ matrix.arch }})
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: debs-base-${{ matrix.arch }}
           path: /tmp/stage-artifacts/debs-base-${{ matrix.arch }}.tar
@@ -205,7 +205,7 @@ jobs:
           ls -lh "/tmp/stage-artifacts/debs-shard-${{ matrix.arch }}-${{ matrix.shard.name }}.tar"
 
       - name: Upload Shard .deb archive (${{ matrix.arch }}-${{ matrix.shard.name }})
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: debs-shard-${{ matrix.arch }}-${{ matrix.shard.name }}
           path: /tmp/stage-artifacts/debs-shard-${{ matrix.arch }}-${{ matrix.shard.name }}.tar
@@ -316,7 +316,7 @@ jobs:
           ls -lh "/tmp/stage-artifacts/debs-super-${{ matrix.arch }}-${{ matrix.shard.name }}.tar"
 
       - name: Upload Super-Full Shard .deb archive
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: debs-super-${{ matrix.arch }}-${{ matrix.shard.name }}
           path: /tmp/stage-artifacts/debs-super-${{ matrix.arch }}-${{ matrix.shard.name }}.tar
@@ -404,7 +404,7 @@ jobs:
           ls -lh "/tmp/stage-artifacts/debs-extra-${{ matrix.arch }}.tar"
 
       - name: Upload Custom Extra .deb archive
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: debs-extra-${{ matrix.arch }}
           path: /tmp/stage-artifacts/debs-extra-${{ matrix.arch }}.tar
@@ -514,7 +514,7 @@ jobs:
           df -h /
 
       - name: Upload merged GitHub Actions Artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: universal-bionic-${{ inputs.target_package }}-${{ inputs.build_tier }}
           path: release-assets/*
