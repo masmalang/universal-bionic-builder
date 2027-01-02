@@ -1,0 +1,13 @@
+TERMUX_PKG_HOMEPAGE=https://jcorporation.github.io/myMPD/
+TERMUX_PKG_DESCRIPTION="A standalone and lightweight web-based MPD client"
+TERMUX_PKG_LICENSE="GPL-3.0"
+TERMUX_PKG_MAINTAINER="@termux"
+TERMUX_PKG_VERSION="27.0.0"
+TERMUX_PKG_SRCURL="https://github.com/jcorporation/myMPD/archive/refs/tags/v${TERMUX_PKG_VERSION}.tar.gz"
+TERMUX_PKG_SHA256=539ddbf423268c80e2b3673688c77724a1f56021fb29fd90d6451313473087b9
+TERMUX_PKG_AUTO_UPDATE=true
+TERMUX_PKG_DEPENDS="libflac, libid3tag, lua54, openssl, pcre2, resolv-conf"
+TERMUX_PKG_EXTRA_CONFIGURE_ARGS="
+-DMATH_LIB=m
+-DMYMPD_STARTUP_SCRIPT=OFF
+"

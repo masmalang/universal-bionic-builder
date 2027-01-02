@@ -1,0 +1,183 @@
+name: Custom Package Builder (Single / Multi)
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_package:
+        description: "Target Android applicationId (e.g. brongkal.agent.ide)"
+        required: true
+        default: "brongkal.agent.ide"
+      target_archs:
+        description: "Comma-separated architectures (aarch64, arm, x86_64, i686)"
+        required: true
+        default: "aarch64"
+      packages:
+        description: "Single or comma/space-separated package names (e.g. kotlin,gradle,apksigner)"
+        required: true
+      release_tag:
+        description: "GitHub Release tag for importable .tar/.deb bundle"
+        required: true
+        default: "custom-pkgs-latest"
+      publish_release:
+        description: "Publish built bundle to GitHub Releases"
+        required: true
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      archs_json: ${{ steps.prep.outputs.archs_json }}
+      pkgs_csv: ${{ steps.prep.outputs.pkgs_csv }}
+    steps:
+      - name: Normalize inputs
+        id: prep
+        env:
+          TARGET_ARCHS: ${{ inputs.target_archs }}
+          RAW_PKGS: ${{ inputs.packages }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os, re
+          archs = [a.strip() for a in re.split(r"[\s,]+", os.environ["TARGET_ARCHS"]) if a.strip()]
+          pkgs = []
+          for p in re.split(r"[\s,]+", os.environ["RAW_PKGS"]):
+              p = p.strip()
+              if p and p not in pkgs:
+                  pkgs.append(p)
+          print(f"archs_json={json.dumps(archs)}")
+          print(f"pkgs_csv={','.join(pkgs)}")
+          PY
+
+  build-custom:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: ${{ fromJson(needs.prepare.outputs.archs_json) }}
+    steps:
+      - name: Maximize runner free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache /usr/local/share/boost /usr/local/julia* /usr/share/swift /usr/share/miniconda || true
+          sudo apt-get clean || true
+          sudo docker system prune -af || true
+          df -h
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Resolve requested packages across packages/, x11-packages/, root-packages/
+        id: resolve
+        env:
+          PKGS_CSV: ${{ needs.prepare.outputs.pkgs_csv }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import os
+          raw = [p.strip() for p in os.environ["PKGS_CSV"].split(",") if p.strip()]
+          repos = ["packages", "x11-packages", "root-packages"]
+          resolved = []
+          missing = []
+          for pkg in raw:
+              found = None
+              for r in repos:
+                  if os.path.isdir(os.path.join(r, pkg)):
+                      found = pkg
+                      break
+              if not found:
+                  # Check subpackage recipes (*.subpackage.sh)
+                  for r in repos:
+                      if not os.path.isdir(r):
+                          continue
+                      for parent in os.listdir(r):
+                          sub = os.path.join(r, parent, f"{pkg}.subpackage.sh")
+                          if os.path.isfile(sub):
+                              found = parent
+                              break
+                      if found:
+                          break
+              if found:
+                  if found not in resolved:
+                      resolved.append(found)
+              else:
+                  missing.append(pkg)
+          print(f"resolved_csv={','.join(resolved)}")
+          print(f"missing_csv={','.join(missing)}")
+          PY
+          echo "Resolved: $(grep '^resolved_csv=' "$GITHUB_OUTPUT" | cut -d= -f2-)"
+          MISSING="$(grep '^missing_csv=' "$GITHUB_OUTPUT" | cut -d= -f2-)"
+          if [[ -n "$MISSING" ]]; then
+            echo "::warning::Packages not found and skipped: $MISSING"
+          fi
+          RESOLVED="$(grep '^resolved_csv=' "$GITHUB_OUTPUT" | cut -d= -f2-)"
+          test -n "$RESOLVED"
+
+      - name: Pull official Termux Docker builder image
+        run: docker pull ghcr.io/termux/package-builder
+
+      - name: Build custom package(s) (${{ matrix.arch }})
+        env:
+          TARGET_PACKAGE: ${{ inputs.target_package }}
+          ARCH: ${{ matrix.arch }}
+          RESOLVED_CSV: ${{ steps.resolve.outputs.resolved_csv }}
+        run: |
+          chmod +x build-universal-bionic.sh scripts/universal-pkg || true
+          bash ./build-universal-bionic.sh \
+            --package "$TARGET_PACKAGE" \
+            --arch "$ARCH" \
+            --stage build-only \
+            --packages "$RESOLVED_CSV"
+
+      - name: Pack importable .tar bundle for Web-to-MCP IDE Agent
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          mkdir -p /tmp/custom-release
+          BUNDLE="/tmp/custom-release/custom-bundle-${RELEASE_TAG}-${ARCH}.tar"
+          tar -cf "$BUNDLE" -C output .
+          (cd /tmp/custom-release && sha256sum "$(basename "$BUNDLE")" > "SHA256SUMS-${ARCH}.txt")
+          ls -lh /tmp/custom-release/
+          echo "Total .deb files: $(find output -maxdepth 1 -name '*.deb' | wc -l)"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: custom-bundle-${{ inputs.release_tag }}-${{ matrix.arch }}
+          path: /tmp/custom-release/*
+          if-no-files-found: error
+          retention-days: 30
+
+  publish-release:
+    needs: [prepare, build-custom]
+    if: inputs.publish_release == true
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download built custom bundles
+        uses: actions/download-artifact@v4
+        with:
+          pattern: custom-bundle-*
+          path: /tmp/release-files
+          merge-multiple: true
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.release_tag }}
+          name: "Custom Packages (${{ inputs.target_package }} · ${{ inputs.release_tag }})"
+          body: |
+            Importable modular `.tar` bundle for **${{ inputs.target_package }}**.
+            - **Packages:** `${{ needs.prepare.outputs.pkgs_csv }}`
+            - **Archs:** `${{ inputs.target_archs }}`
+            - **How to import:** Open **Bootstrap Manager → Import Modular Packs (.tar / .tar.gz / .deb)** and select `custom-bundle-*.tar`.
+          files: /tmp/release-files/*
+          draft: false
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

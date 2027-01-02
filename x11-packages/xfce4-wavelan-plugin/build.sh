@@ -1,0 +1,9 @@
+TERMUX_PKG_HOMEPAGE=https://docs.xfce.org/panel-plugins/xfce4-wavelan-plugin/start
+TERMUX_PKG_DESCRIPTION="wavelan status plugin for the Xfce4 panel"
+TERMUX_PKG_LICENSE="BSD 2-Clause"
+TERMUX_PKG_MAINTAINER="JesusChapman <developer@jesuschapman.me>"
+TERMUX_PKG_VERSION="0.7.1"
+TERMUX_PKG_SRCURL="https://archive.xfce.org/src/panel-plugins/xfce4-wavelan-plugin/${TERMUX_PKG_VERSION%.*}/xfce4-wavelan-plugin-${TERMUX_PKG_VERSION}.tar.xz"
+TERMUX_PKG_SHA256=21f83bfb48f371979b99c7723d129ee44bc639d694b3170315a8d4df946212d0
+TERMUX_PKG_AUTO_UPDATE=true
+TERMUX_PKG_DEPENDS="glib, gtk3, libxfce4ui, libxfce4util, xfce4-panel"

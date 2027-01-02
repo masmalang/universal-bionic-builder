@@ -1,0 +1,123 @@
+--- a/v8/BUILD.gn
++++ b/v8/BUILD.gn
+@@ -15,6 +15,7 @@
+ import("//build/config/mips.gni")
+ import("//build/config/riscv.gni")
+ import("//build/config/sanitizers/sanitizers.gni")
++import("//build/config/termux.gni")
+ import("//build/toolchain/kythe.gni")
+ import("//build_overrides/build.gni")
+ import("//third_party/icu/config.gni")
+@@ -2798,7 +2799,9 @@ template("run_torque") {
+       "tools/gcmole/:*",
+     ]
+ 
++if (prebuilt_toolset_path == "") {
+     deps = [ ":torque($toolchain)" ]
++}
+ 
+     if (is_msan) {
+       configs = [
+@@ -2840,8 +2843,14 @@ template("run_torque") {
+       ]
+     }
+ 
++if (prebuilt_toolset_path == "") {
++    arg0_prefix = "./"
++} else {
++    arg0_prefix = prebuilt_toolset_path + "/"
++}
++
+     args = [
+-      "./" + rebase_path(
++      arg0_prefix + rebase_path(
+               get_label_info(":torque($toolchain)", "root_out_dir") + "/torque",
+               root_build_dir),
+       "-o",
+@@ -3124,9 +3133,18 @@ v8_cluster_source_set("torque_generated_definitions") {
+ action("generate_bytecode_builtins_list") {
+   script = "tools/run.py"
+   outputs = [ "$target_gen_dir/builtins-generated/bytecodes-builtins-list.h" ]
++if (prebuilt_toolset_path == "") {
+   deps = [ ":bytecode_builtins_list_generator($v8_generator_toolchain)" ]
++}
++
++if (prebuilt_toolset_path == "") {
++  arg0_prefix = "./"
++} else {
++  arg0_prefix = prebuilt_toolset_path + "/"
++}
++
+   args = [
+-    "./" + rebase_path(
++    arg0_prefix + rebase_path(
+             get_label_info(
+                     ":bytecode_builtins_list_generator($v8_generator_toolchain)",
+                     "root_out_dir") + "/bytecode_builtins_list_generator",
+@@ -3233,12 +3251,16 @@ template("run_mksnapshot") {
+   }
+ 
+   action("run_mksnapshot_" + name) {
++if (prebuilt_toolset_path == "") {
+     deps = [ ":mksnapshot($v8_snapshot_toolchain)" ]
+     if (v8_verify_deterministic_mksnapshot) {
+       # We archive the snapshot executable when verifying snapshot
+       # determinism to ease debugging.
+       data_deps = [ ":mksnapshot($v8_snapshot_toolchain)" ]
+     }
++} else {
++    deps = []
++}
+ 
+     if (is_msan) {
+       configs = [
+@@ -3276,6 +3298,7 @@ template("run_mksnapshot") {
+ 
+     args = []
+ 
++if (prebuilt_toolset_path == "") {
+     if (v8_verify_deterministic_mksnapshot) {
+       # Output redirection must be the first argument to run.py. We capture
+       # output when verifying snapshot determinism for debugging.
+@@ -3286,9 +3309,16 @@ template("run_mksnapshot") {
+       ]
+       data += [ "$root_out_dir/mksnapshot_output${suffix}.log" ]
+     }
++}
++
++if (prebuilt_toolset_path == "") {
++    arg0_prefix = "./"
++} else {
++    arg0_prefix = prebuilt_toolset_path + "/"
++}
+ 
+     args += [
+-      "./" + rebase_path(get_label_info(":mksnapshot($v8_snapshot_toolchain)",
++      arg0_prefix + rebase_path(get_label_info(":mksnapshot($v8_snapshot_toolchain)",
+                                         "root_out_dir") + "/mksnapshot",
+                          root_build_dir),
+       "--turbo_instruction_scheduling",
+@@ -8724,14 +8754,22 @@ if (v8_enable_i18n_support) {
+ 
+     script = "tools/run.py"
+ 
++if (prebuilt_toolset_path == "") {
+     deps = [ ":gen-regexp-special-case($v8_generator_toolchain)" ]
++}
+ 
+     output_file = "$target_gen_dir/src/regexp/special-case.cc"
+ 
+     outputs = [ output_file ]
+ 
++if (prebuilt_toolset_path == "") {
++    arg0_prefix = "./"
++} else {
++    arg0_prefix = prebuilt_toolset_path + "/"
++}
++
+     args = [
+-      "./" + rebase_path(
++      arg0_prefix + rebase_path(
+               get_label_info(
+                       ":gen-regexp-special-case($v8_generator_toolchain)",
+                       "root_out_dir") + "/gen-regexp-special-case",

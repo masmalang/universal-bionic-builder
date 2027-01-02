@@ -1,0 +1,14 @@
+--- iproute2-5.15.0/misc/ss.c.orig
++++ iproute2-5.15.0/misc/ss.c
+@@ -2029,6 +2029,11 @@
+ 	return cnt;
+ }
+ 
++#if defined __ANDROID__ && __ANDROID_API__ < 28
++#undef sethostent
++#define sethostent(i) ((void)0)
++#endif
++
+ static int get_dns_host(struct aafilter *a, const char *addr, int fam)
+ {
+ 	static int notfirst;
